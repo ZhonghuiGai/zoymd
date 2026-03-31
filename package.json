@@ -1,0 +1,22 @@
+{
+  "name": "zoymd",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "workspaces": [
+    "apps/*"
+  ],
+  "scripts": {
+    "doctor": "node tools/doctor.mjs",
+    "lint": "node tools/lint.mjs",
+    "dryrun": "node tools/dryrun.mjs",
+    "smoke": "node tools/smoke.mjs",
+    "dev:desktop": "npm run dev --workspace @zoymd/desktop",
+    "build:desktop": "npm run build --workspace @zoymd/desktop",
+    "bundle:desktop": "npm run bundle --workspace @zoymd/desktop",
+    "bundle:linux": "npm run bundle:linux --workspace @zoymd/desktop",
+    "bundle:macos": "npm run bundle:macos --workspace @zoymd/desktop",
+    "bundle:windows": "npm run bundle:windows --workspace @zoymd/desktop",
+    "check": "npm run doctor && npm run lint && npm run dryrun && npm run smoke"
+  }
+}

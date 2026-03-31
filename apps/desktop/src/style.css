@@ -1,0 +1,354 @@
+:root {
+  color-scheme: light;
+  --bg: #f7f2ea;
+  --bg-soft: #efe5d7;
+  --paper: rgba(255, 252, 247, 0.94);
+  --paper-editing: rgba(255, 254, 251, 0.985);
+  --text: #1f1a17;
+  --muted: #75695f;
+  --line: rgba(104, 83, 67, 0.16);
+  --line-strong: rgba(170, 104, 72, 0.28);
+  --accent: #a85434;
+  --accent-soft: rgba(168, 84, 52, 0.1);
+  --code-bg: #1f1915;
+  --code-text: #f7efe6;
+  --content-width: 1040px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  min-height: 100%;
+}
+
+html {
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+body {
+  font-family: "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Georgia, serif;
+  color: var(--text);
+  background:
+    radial-gradient(circle at top, rgba(255, 255, 255, 0.72), transparent 42%),
+    linear-gradient(180deg, var(--bg) 0%, var(--bg-soft) 100%);
+}
+
+::selection {
+  background: rgba(186, 114, 79, 0.2);
+}
+
+button,
+textarea {
+  font: inherit;
+}
+
+button {
+  appearance: none;
+}
+
+.shell {
+  min-height: 100vh;
+  padding: 16px 18px 22px;
+}
+
+.prompt {
+  width: min(var(--content-width), calc(100vw - 28px));
+  margin: 0 auto 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 14px;
+  border: 1px solid rgba(186, 121, 89, 0.28);
+  border-radius: 12px;
+  background: rgba(255, 248, 240, 0.9);
+  backdrop-filter: blur(10px);
+}
+
+.prompt[hidden] {
+  display: none;
+}
+
+.prompt-copy {
+  min-width: 0;
+}
+
+.prompt-label,
+.prompt-message,
+.preview-surface h1,
+.preview-surface h2,
+.preview-surface h3,
+.preview-surface h4,
+.preview-surface h5,
+.preview-surface h6,
+.preview-surface p,
+.preview-surface ul,
+.preview-surface ol,
+.preview-surface blockquote,
+.preview-surface pre,
+.preview-surface hr {
+  margin: 0;
+}
+
+.prompt-label {
+  font-size: 0.74rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.prompt-message,
+.preview-empty {
+  margin-top: 4px;
+  color: var(--muted);
+  line-height: 1.65;
+}
+
+.prompt-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.action {
+  border-radius: 999px;
+  border: 1px solid transparent;
+  padding: 8px 14px;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.action:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.action-solid {
+  background: var(--accent);
+  color: #fff9f4;
+}
+
+.action-ghost {
+  background: transparent;
+  color: var(--text);
+  border-color: var(--line);
+}
+
+.workspace {
+  min-height: calc(100vh - 52px);
+}
+
+.document-frame {
+  width: min(1120px, calc(100vw - 28px));
+  min-height: calc(100vh - 76px);
+  margin: 0 auto;
+  padding: 54px 60px 72px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--paper);
+  backdrop-filter: blur(10px);
+  transition: border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease;
+}
+
+.document-frame[data-mode='editing'] {
+  background: var(--paper-editing);
+  border-color: var(--line-strong);
+  box-shadow: 0 18px 44px rgba(67, 49, 37, 0.07);
+}
+
+.document-frame[data-empty='true'] {
+  display: flex;
+}
+
+.preview-surface,
+.editor-surface {
+  width: min(100%, var(--content-width));
+  min-height: calc(100vh - 184px);
+  margin: 0 auto;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 1.04rem;
+  line-height: 1.74;
+  letter-spacing: 0.003em;
+}
+
+.editor-surface {
+  resize: none;
+  padding: 0;
+  caret-color: var(--accent);
+  tab-size: 2;
+}
+
+.editor-surface::placeholder {
+  color: #a79688;
+}
+
+.preview-surface {
+  cursor: text;
+}
+
+.preview-empty {
+  padding-top: min(20vh, 140px);
+  text-align: center;
+  font-size: 1rem;
+}
+
+.preview-surface h1,
+.preview-surface h2,
+.preview-surface h3,
+.preview-surface h4,
+.preview-surface h5,
+.preview-surface h6 {
+  line-height: 1.15;
+  letter-spacing: -0.022em;
+  font-weight: 700;
+}
+
+.preview-surface h1 {
+  margin-bottom: 16px;
+  font-size: 2.42rem;
+}
+
+.preview-surface h2 {
+  margin-top: 32px;
+  margin-bottom: 12px;
+  font-size: 1.82rem;
+}
+
+.preview-surface h3 {
+  margin-top: 24px;
+  margin-bottom: 10px;
+  font-size: 1.42rem;
+}
+
+.preview-surface h4,
+.preview-surface h5,
+.preview-surface h6 {
+  margin-top: 18px;
+  margin-bottom: 8px;
+  font-size: 1.08rem;
+}
+
+.preview-surface p,
+.preview-surface ul,
+.preview-surface ol,
+.preview-surface blockquote,
+.preview-surface pre,
+.preview-surface hr {
+  margin-bottom: 15px;
+}
+
+.preview-surface p,
+.preview-surface li {
+  text-wrap: pretty;
+}
+
+.preview-surface ul,
+.preview-surface ol {
+  padding-left: 1.5em;
+}
+
+.preview-surface li + li {
+  margin-top: 4px;
+}
+
+.preview-surface blockquote {
+  padding: 5px 0 5px 16px;
+  border-left: 2px solid rgba(168, 84, 52, 0.34);
+  color: var(--muted);
+  background: linear-gradient(90deg, var(--accent-soft), transparent 72%);
+}
+
+.preview-surface blockquote p + p {
+  margin-top: 8px;
+}
+
+.preview-surface strong {
+  font-weight: 650;
+}
+
+.preview-surface mark {
+  background: rgba(223, 192, 86, 0.34);
+  color: inherit;
+  padding: 0 0.18em;
+  border-radius: 0.22em;
+}
+
+.preview-surface code {
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+  font-size: 0.9em;
+  background: rgba(31, 26, 23, 0.07);
+  padding: 2px 6px;
+  border-radius: 6px;
+}
+
+.preview-surface pre {
+  overflow: auto;
+  padding: 16px 18px;
+  border-radius: 12px;
+  background: var(--code-bg);
+  color: var(--code-text);
+  line-height: 1.58;
+}
+
+.preview-surface pre code {
+  padding: 0;
+  background: transparent;
+  color: inherit;
+}
+
+.preview-surface a {
+  color: var(--accent);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.12em;
+}
+
+.preview-surface hr {
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin-top: 30px;
+  margin-bottom: 30px;
+}
+
+@media (max-width: 920px) {
+  .shell {
+    padding: 10px 12px 18px;
+  }
+
+  .prompt {
+    width: min(100vw - 24px, var(--content-width));
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .document-frame {
+    width: min(100vw - 24px, 1120px);
+    min-height: calc(100vh - 44px);
+    padding: 28px 22px 36px;
+    border-radius: 12px;
+  }
+
+  .preview-surface,
+  .editor-surface {
+    width: 100%;
+    min-height: calc(100vh - 132px);
+    font-size: 0.98rem;
+    line-height: 1.68;
+  }
+
+  .preview-surface h1 {
+    font-size: 1.9rem;
+  }
+
+  .preview-surface h2 {
+    font-size: 1.48rem;
+  }
+}
