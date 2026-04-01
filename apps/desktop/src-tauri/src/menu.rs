@@ -9,11 +9,13 @@ const APP_MENU_EVENT: &str = "app-menu-action";
 const MENU_OPEN_ID: &str = "file.open";
 const MENU_SAVE_ID: &str = "file.save";
 const MENU_SAVE_AS_ID: &str = "file.save_as";
+const MENU_EXPORT_PDF_ID: &str = "file.export_pdf";
 const MENU_RELOAD_FROM_DISK_ID: &str = "file.reload_from_disk";
 const MENU_CLOSE_WINDOW_ID: &str = "file.close_window";
 const ACTION_OPEN: &str = "open";
 const ACTION_SAVE: &str = "save";
 const ACTION_SAVE_AS: &str = "save_as";
+const ACTION_EXPORT_PDF: &str = "export_pdf";
 const ACTION_RELOAD_FROM_DISK: &str = "reload_from_disk";
 
 #[derive(Clone, Copy)]
@@ -53,6 +55,14 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
             accelerator: "CmdOrCtrl+Shift+S",
         },
     )?;
+    let export_pdf = build_item(
+        app,
+        MenuItemSpec {
+            id: MENU_EXPORT_PDF_ID,
+            label: "Export PDF...",
+            accelerator: "CmdOrCtrl+P",
+        },
+    )?;
     let reload_from_disk = build_item(
         app,
         MenuItemSpec {
@@ -79,6 +89,7 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
             &open,
             &save,
             &save_as,
+            &export_pdf,
             &reload_from_disk,
             &separator,
             &close_window,
@@ -109,6 +120,7 @@ pub fn sync_enabled_states<R: Runtime>(
     };
 
     set_menu_item_enabled(&menu, MENU_SAVE_ID, has_document)?;
+    set_menu_item_enabled(&menu, MENU_EXPORT_PDF_ID, has_document)?;
     set_menu_item_enabled(&menu, MENU_RELOAD_FROM_DISK_ID, has_document)?;
     Ok(())
 }
@@ -128,6 +140,7 @@ fn menu_action(menu_id: &str) -> Option<&'static str> {
         MENU_OPEN_ID => Some(ACTION_OPEN),
         MENU_SAVE_ID => Some(ACTION_SAVE),
         MENU_SAVE_AS_ID => Some(ACTION_SAVE_AS),
+        MENU_EXPORT_PDF_ID => Some(ACTION_EXPORT_PDF),
         MENU_RELOAD_FROM_DISK_ID => Some(ACTION_RELOAD_FROM_DISK),
         _ => None,
     }

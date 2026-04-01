@@ -5,8 +5,9 @@ import { message, open, save } from '@tauri-apps/plugin-dialog';
 
 import { uiCopy } from './copy';
 
-export type MenuAction = 'open' | 'save' | 'save_as' | 'reload_from_disk' | 'close_window';
+export type MenuAction = 'open' | 'save' | 'save_as' | 'export_pdf' | 'reload_from_disk' | 'close_window';
 export type CloseDecision = 'save' | 'discard' | 'cancel';
+export type DirectoryEntryKind = 'directory' | 'file';
 
 export interface ExternalChangeSnapshot {
   has_pending_change: boolean;
@@ -19,6 +20,12 @@ export interface DocumentSnapshot {
   file_name: string | null;
   content: string;
   is_dirty: boolean;
+}
+
+export interface DirectoryEntrySnapshot {
+  path: string;
+  name: string;
+  kind: DirectoryEntryKind;
 }
 
 interface MenuActionPayload {
@@ -40,6 +47,24 @@ export async function getExternalChangeState(): Promise<ExternalChangeSnapshot> 
 
 export async function getDocumentState(): Promise<DocumentSnapshot> {
   return invoke<DocumentSnapshot>('get_document_state');
+}
+
+export async function listDirectoryEntries(path: string): Promise<DirectoryEntrySnapshot[]> {
+  return invoke<DirectoryEntrySnapshot[]>('list_directory_entries', {
+    payload: { path }
+  });
+}
+
+export async function openExternalLink(url: string): Promise<void> {
+  await invoke('open_external_link', {
+    payload: { url }
+  });
+}
+
+export async function loadImageDataUrl(path: string): Promise<string> {
+  return invoke<string>('load_image_data_url', {
+    payload: { path }
+  });
 }
 
 export async function syncWindowState(payload: { hasDocument: boolean; title: string }): Promise<void> {

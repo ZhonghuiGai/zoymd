@@ -2,6 +2,9 @@ import {
   getDocumentState,
   getExternalChangeState,
   ignoreExternalChange,
+  listDirectoryEntries,
+  loadImageDataUrl,
+  openExternalLink,
   listenForCloseRequest,
   listenForExternalChange,
   listenForMenuAction,
@@ -14,16 +17,51 @@ import {
   startChangeMonitor,
   stopChangeMonitor,
   syncWindowState,
+  type DirectoryEntryKind,
+  type DirectoryEntrySnapshot,
   type DocumentSnapshot,
   type ExternalChangeSnapshot,
   type MenuAction
 } from './bridge';
 import { uiCopy } from './copy';
 import { renderMarkdown } from './markdown';
+import {
+  isPathInsideDirectory,
+  pathBaseName,
+  pathDirectoryName,
+  trimTrailingSeparators
+} from './paths';
+
+const HTML_ESCAPE_MAP: Record<string, string> = {
+  '&': '&amp;',
+  '<': '&lt;',
+  '>': '&gt;',
+  '"': '&quot;',
+  "'": '&#39;'
+};
+
+
+interface DirectoryTreeNode {
+  path: string;
+  name: string;
+  kind: DirectoryEntryKind;
+  expanded: boolean;
+  loading: boolean;
+  children: DirectoryTreeNode[] | null;
+}
+
+interface DirectoryTreeState {
+  collapsed: boolean;
+  loading: boolean;
+  rootPath: string | null;
+  rootName: string;
+  nodes: DirectoryTreeNode[];
+}
 
 interface AppModel {
   document: DocumentSnapshot;
   external: ExternalChangeSnapshot;
+  tree: DirectoryTreeState;
 }
 
 function createShell(root: HTMLElement): void {
@@ -41,6 +79,17 @@ function createShell(root: HTMLElement): void {
       </section>
 
       <section id="workspace" class="workspace">
+        <aside id="tree-panel" class="tree-panel" hidden>
+          <div class="tree-header">
+            <div class="tree-heading">
+              <p class="tree-label">${uiCopy.directoryTreeLabel}</p>
+              <p id="tree-root-name" class="tree-root-name"></p>
+            </div>
+            <button id="tree-toggle" class="tree-toggle" type="button" aria-label="${uiCopy.collapseDirectoryTree}" title="${uiCopy.collapseDirectoryTree}">‹</button>
+          </div>
+          <div id="tree-content" class="tree-content"></div>
+        </aside>
+
         <div id="document-frame" class="document-frame">
           <article id="preview-output" class="preview-surface"></article>
           <textarea
@@ -64,14 +113,27 @@ function getElements(root: HTMLElement) {
     promptMessage: root.querySelector<HTMLElement>('#prompt-message')!,
     reloadButton: root.querySelector<HTMLButtonElement>('#reload-button')!,
     ignoreButton: root.querySelector<HTMLButtonElement>('#ignore-button')!,
+    treePanel: root.querySelector<HTMLElement>('#tree-panel')!,
+    treeRootName: root.querySelector<HTMLElement>('#tree-root-name')!,
+    treeToggle: root.querySelector<HTMLButtonElement>('#tree-toggle')!,
+    treeContent: root.querySelector<HTMLElement>('#tree-content')!,
     previewOutput: root.querySelector<HTMLElement>('#preview-output')!,
     editorInput: root.querySelector<HTMLTextAreaElement>('#editor-input')!
   };
 }
 
 type AppElements = ReturnType<typeof getElements>;
-
 type SetEditing = (nextValue: boolean) => void;
+
+function createTreeState(): DirectoryTreeState {
+  return {
+    collapsed: false,
+    loading: false,
+    rootPath: null,
+    rootName: '',
+    nodes: []
+  };
+}
 
 function currentDocumentLabel(model: AppModel): string {
   return model.document.file_name ?? model.document.path ?? uiCopy.untitledDocument;
@@ -87,15 +149,227 @@ function previewHtml(model: AppModel): string {
     return uiCopy.emptyPreviewHtml;
   }
 
-  return renderMarkdown(model.document.content);
+  return renderMarkdown(model.document.content, model.document.path);
 }
 
 function isEmptyDocument(document: DocumentSnapshot): boolean {
   return !document.path && !document.content;
 }
 
+async function hydratePreviewImages(elements: AppElements, previewToken: string): Promise<void> {
+  const images = Array.from(
+    elements.previewOutput.querySelectorAll<HTMLImageElement>('img[data-local-image]')
+  );
+
+  for (const image of images) {
+    const localPath = image.dataset.localImage;
+    if (!localPath) {
+      continue;
+    }
+
+    try {
+      const dataUrl = await loadImageDataUrl(localPath);
+      if (elements.previewOutput.dataset.previewToken !== previewToken) {
+        return;
+      }
+
+      image.src = dataUrl;
+      image.removeAttribute('data-local-image');
+    } catch {
+      if (elements.previewOutput.dataset.previewToken !== previewToken) {
+        return;
+      }
+
+      image.setAttribute('data-image-error', 'true');
+    }
+  }
+}
+
 function renderPreview(model: AppModel, elements: AppElements): void {
+  const previewToken = `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+  elements.previewOutput.dataset.previewToken = previewToken;
   elements.previewOutput.innerHTML = previewHtml(model);
+  void hydratePreviewImages(elements, previewToken);
+}
+
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, (character) => HTML_ESCAPE_MAP[character]);
+}
+
+function buildAncestorChain(rootPath: string, targetDirectoryPath: string): string[] {
+  const chain: string[] = [];
+  let currentPath: string | null = trimTrailingSeparators(targetDirectoryPath);
+  const normalizedRootPath = trimTrailingSeparators(rootPath);
+
+  while (currentPath && currentPath !== normalizedRootPath) {
+    chain.unshift(currentPath);
+    currentPath = pathDirectoryName(currentPath);
+  }
+
+  return currentPath === normalizedRootPath ? chain : [];
+}
+
+function createTreeNodes(
+  entries: DirectoryEntrySnapshot[],
+  existingNodes: DirectoryTreeNode[] = []
+): DirectoryTreeNode[] {
+  const existingNodesByPath = new Map(existingNodes.map((node) => [node.path, node]));
+
+  return entries.map((entry) => {
+    const existingNode = existingNodesByPath.get(entry.path);
+    if (existingNode && existingNode.kind === entry.kind) {
+      return {
+        path: entry.path,
+        name: entry.name,
+        kind: entry.kind,
+        expanded: existingNode.expanded,
+        loading: false,
+        children: existingNode.children
+      };
+    }
+
+    return {
+      path: entry.path,
+      name: entry.name,
+      kind: entry.kind,
+      expanded: false,
+      loading: false,
+      children: null
+    };
+  });
+}
+
+function findTreeNode(nodes: DirectoryTreeNode[], path: string): DirectoryTreeNode | null {
+  for (const node of nodes) {
+    if (node.path === path) {
+      return node;
+    }
+
+    if (node.children) {
+      const nestedNode = findTreeNode(node.children, path);
+      if (nestedNode) {
+        return nestedNode;
+      }
+    }
+  }
+
+  return null;
+}
+
+async function loadTreeNodes(
+  path: string,
+  existingNodes: DirectoryTreeNode[] = []
+): Promise<DirectoryTreeNode[]> {
+  try {
+    const entries = await listDirectoryEntries(path);
+    return createTreeNodes(entries, existingNodes);
+  } catch {
+    return [];
+  }
+}
+
+async function loadNodeChildren(node: DirectoryTreeNode): Promise<void> {
+  node.children = await loadTreeNodes(node.path, node.children ?? []);
+  node.loading = false;
+}
+
+async function refreshExpandedTreeNodes(nodes: DirectoryTreeNode[]): Promise<void> {
+  for (const node of nodes) {
+    if (node.kind !== 'directory' || !node.expanded) {
+      continue;
+    }
+
+    node.children = await loadTreeNodes(node.path, node.children ?? []);
+    if (node.children.length > 0) {
+      await refreshExpandedTreeNodes(node.children);
+    }
+  }
+}
+
+function renderTreeChildren(node: DirectoryTreeNode, activePath: string | null): string {
+  if (node.loading) {
+    return `<div class="tree-loading">${escapeHtml(uiCopy.directoryTreeLoading)}</div>`;
+  }
+
+  if (!node.children || node.children.length === 0) {
+    return `<div class="tree-empty">${escapeHtml(uiCopy.directoryTreeEmpty)}</div>`;
+  }
+
+  return `<ul class="tree-list">${renderTreeNodes(node.children, activePath)}</ul>`;
+}
+
+function renderTreeNodes(nodes: DirectoryTreeNode[], activePath: string | null): string {
+  return nodes
+    .map((node) => {
+      const isSelected = node.path === activePath;
+      const isDirectory = node.kind === 'directory';
+      const caret = isDirectory ? (node.expanded ? '▾' : '▸') : '•';
+      const action = isDirectory ? 'toggle-node' : 'open-file';
+      const children = isDirectory && node.expanded ? renderTreeChildren(node, activePath) : '';
+
+      return `
+        <li class="tree-item">
+          <button
+            class="tree-node${isSelected ? ' is-selected' : ''}"
+            type="button"
+            data-tree-action="${action}"
+            data-tree-path="${escapeHtml(node.path)}"
+          >
+            <span class="tree-caret${isDirectory ? '' : ' tree-caret-empty'}" aria-hidden="true">${caret}</span>
+            <span class="tree-node-label">${escapeHtml(node.name)}</span>
+          </button>
+          ${children}
+        </li>
+      `;
+    })
+    .join('');
+}
+
+function renderTree(model: AppModel, elements: AppElements): void {
+  const { tree } = model;
+  elements.treePanel.hidden = !tree.rootPath;
+
+  if (!tree.rootPath) {
+    elements.treeContent.innerHTML = '';
+    return;
+  }
+
+  elements.treePanel.dataset.collapsed = tree.collapsed ? 'true' : 'false';
+  elements.treeRootName.textContent = tree.rootName;
+  elements.treeToggle.textContent = tree.collapsed ? '›' : '‹';
+
+  const toggleLabel = tree.collapsed ? uiCopy.expandDirectoryTree : uiCopy.collapseDirectoryTree;
+  elements.treeToggle.setAttribute('aria-label', toggleLabel);
+  elements.treeToggle.title = toggleLabel;
+
+  if (tree.collapsed) {
+    elements.treeContent.innerHTML = '';
+    return;
+  }
+
+  if (tree.loading) {
+    elements.treeContent.innerHTML = `<p class="tree-empty">${escapeHtml(uiCopy.directoryTreeLoading)}</p>`;
+    return;
+  }
+
+  if (tree.nodes.length === 0) {
+    elements.treeContent.innerHTML = `<p class="tree-empty">${escapeHtml(uiCopy.directoryTreeEmpty)}</p>`;
+    return;
+  }
+
+  elements.treeContent.innerHTML = `<ul class="tree-list">${renderTreeNodes(tree.nodes, model.document.path)}</ul>`;
+}
+
+function syncSelectedTreeNode(elements: AppElements, activePath: string | null): void {
+  if (!activePath) {
+    return;
+  }
+
+  const activeNode = Array.from(
+    elements.treeContent.querySelectorAll<HTMLElement>('[data-tree-path]')
+  ).find((node) => node.dataset.treePath === activePath);
+
+  activeNode?.scrollIntoView({ block: 'nearest' });
 }
 
 async function syncShellState(model: AppModel): Promise<void> {
@@ -121,6 +395,8 @@ function render(model: AppModel, elements: AppElements, isEditing: boolean): voi
     elements.editorInput.value = model.document.content;
   }
 
+  renderTree(model, elements);
+  syncSelectedTreeNode(elements, model.document.path);
   renderPreview(model, elements);
   void syncShellState(model);
 }
@@ -142,12 +418,145 @@ async function restartMonitor(path: string | null): Promise<void> {
   await startChangeMonitor(path).catch(() => undefined);
 }
 
+function resolveTreeRootPath(model: AppModel): string | null {
+  const documentDirectoryPath = pathDirectoryName(model.document.path);
+  if (!documentDirectoryPath) {
+    return null;
+  }
+
+  if (model.tree.rootPath && isPathInsideDirectory(model.document.path!, model.tree.rootPath)) {
+    return model.tree.rootPath;
+  }
+
+  return documentDirectoryPath;
+}
+
+async function expandTreeToCurrentDocument(
+  model: AppModel,
+  elements: AppElements,
+  isEditing: boolean
+): Promise<void> {
+  if (!model.tree.rootPath || !model.document.path) {
+    return;
+  }
+
+  const documentDirectoryPath = pathDirectoryName(model.document.path);
+  if (!documentDirectoryPath || !isPathInsideDirectory(documentDirectoryPath, model.tree.rootPath)) {
+    return;
+  }
+
+  for (const ancestorPath of buildAncestorChain(model.tree.rootPath, documentDirectoryPath)) {
+    const node = findTreeNode(model.tree.nodes, ancestorPath);
+    if (!node || node.kind !== 'directory') {
+      return;
+    }
+
+    if (node.children === null) {
+      node.loading = true;
+      render(model, elements, isEditing);
+      await loadNodeChildren(node);
+    }
+
+    node.expanded = true;
+  }
+
+  render(model, elements, isEditing);
+}
+
+async function syncDirectoryTree(
+  model: AppModel,
+  elements: AppElements,
+  isEditing: boolean,
+  forceReload = false
+): Promise<void> {
+  const nextRootPath = resolveTreeRootPath(model);
+  if (!nextRootPath) {
+    model.tree = createTreeState();
+    render(model, elements, isEditing);
+    return;
+  }
+
+  const rootChanged = model.tree.rootPath !== nextRootPath;
+  if (rootChanged) {
+    model.tree = {
+      collapsed: false,
+      loading: true,
+      rootPath: nextRootPath,
+      rootName: pathBaseName(nextRootPath),
+      nodes: []
+    };
+    render(model, elements, isEditing);
+    model.tree.nodes = await loadTreeNodes(nextRootPath);
+    model.tree.loading = false;
+  } else if (forceReload) {
+    model.tree.loading = true;
+    render(model, elements, isEditing);
+    model.tree.nodes = await loadTreeNodes(nextRootPath, model.tree.nodes);
+    await refreshExpandedTreeNodes(model.tree.nodes);
+    model.tree.loading = false;
+  } else if (model.tree.nodes.length === 0) {
+    model.tree.loading = true;
+    render(model, elements, isEditing);
+    model.tree.nodes = await loadTreeNodes(nextRootPath, model.tree.nodes);
+    model.tree.loading = false;
+  }
+
+  model.tree.rootName = pathBaseName(nextRootPath);
+  await expandTreeToCurrentDocument(model, elements, isEditing);
+  render(model, elements, isEditing);
+}
+
+async function toggleTreeNode(
+  model: AppModel,
+  elements: AppElements,
+  nodePath: string,
+  isEditing: boolean
+): Promise<void> {
+  const node = findTreeNode(model.tree.nodes, nodePath);
+  if (!node || node.kind !== 'directory') {
+    return;
+  }
+
+  node.expanded = !node.expanded;
+  if (node.expanded && node.children === null) {
+    node.loading = true;
+    render(model, elements, isEditing);
+    await loadNodeChildren(node);
+  }
+
+  render(model, elements, isEditing);
+}
+
 function closeEditor(elements: AppElements, setEditing: SetEditing, wasEditing: boolean): void {
   setEditing(false);
 
   if (wasEditing) {
     elements.editorInput.blur();
   }
+}
+
+function nextAnimationFrame(): Promise<void> {
+  return new Promise((resolve) => {
+    window.requestAnimationFrame(() => resolve());
+  });
+}
+
+async function handleExportPdfRequest(
+  model: AppModel,
+  elements: AppElements,
+  setEditing: SetEditing,
+  isEditing: boolean
+): Promise<void> {
+  if (!model.document.path && !model.document.content.trim()) {
+    return;
+  }
+
+  if (isEditing) {
+    closeEditor(elements, setEditing, true);
+  }
+
+  await nextAnimationFrame();
+  window.print();
 }
 
 async function applyDocumentTransition(
@@ -159,6 +568,7 @@ async function applyDocumentTransition(
 ): Promise<void> {
   model.document = nextDocument;
   await restartMonitor(model.document.path);
+  await syncDirectoryTree(model, elements, wasEditing);
   closeEditor(elements, setEditing, wasEditing);
   await refreshExternalState(model, elements, false);
 }
@@ -170,7 +580,6 @@ async function persistDocument(
   isEditing: boolean
 ): Promise<boolean> {
   let path = requestedPath ?? model.document.path;
-
   if (!path) {
     path = await pickSaveDocumentPath(model.document.path);
   }
@@ -184,6 +593,7 @@ async function persistDocument(
   try {
     model.document = await saveDocument(path, elements.editorInput.value);
     await restartMonitor(model.document.path);
+    await syncDirectoryTree(model, elements, isEditing);
     await refreshExternalState(model, elements, isEditing);
     return true;
   } catch {
@@ -213,24 +623,38 @@ async function confirmDocumentReplacement(
   return true;
 }
 
+async function handleOpenPathRequest(
+  path: string,
+  model: AppModel,
+  elements: AppElements,
+  setEditing: SetEditing,
+  isEditing: boolean
+): Promise<void> {
+  if (path === model.document.path) {
+    return;
+  }
+
+  const canReplaceDocument = await confirmDocumentReplacement(model, elements, isEditing);
+  if (!canReplaceDocument) {
+    return;
+  }
+
+  const nextDocument = await openDocument(path);
+  await applyDocumentTransition(model, elements, setEditing, nextDocument, isEditing);
+}
+
 async function handleOpenRequest(
   model: AppModel,
   elements: AppElements,
   setEditing: SetEditing,
   isEditing: boolean
 ): Promise<void> {
-  const canReplaceDocument = await confirmDocumentReplacement(model, elements, isEditing);
-  if (!canReplaceDocument) {
-    return;
-  }
-
   const path = await pickOpenDocumentPath();
   if (!path) {
     return;
   }
 
-  const nextDocument = await openDocument(path);
-  await applyDocumentTransition(model, elements, setEditing, nextDocument, isEditing);
+  await handleOpenPathRequest(path, model, elements, setEditing, isEditing);
 }
 
 async function handleSaveRequest(
@@ -298,6 +722,9 @@ async function handleMenuAction(
     case 'save_as':
       await handleSaveAsRequest(model, elements, isEditing());
       return;
+    case 'export_pdf':
+      await handleExportPdfRequest(model, elements, setEditing, isEditing());
+      return;
     case 'reload_from_disk':
       await handleReloadFromDiskRequest(model, elements, isEditing(), setEditing);
       return;
@@ -314,7 +741,8 @@ export async function renderApp(root: HTMLElement): Promise<void> {
 
   const model: AppModel = {
     document: documentState,
-    external: externalState
+    external: externalState,
+    tree: createTreeState()
   };
 
   createShell(root);
@@ -346,6 +774,7 @@ export async function renderApp(root: HTMLElement): Promise<void> {
   };
 
   render(model, elements, editing);
+  await syncDirectoryTree(model, elements, editing);
 
   const unlistenExternal = await listenForExternalChange((snapshot) => {
     model.external = snapshot;
@@ -360,10 +789,65 @@ export async function renderApp(root: HTMLElement): Promise<void> {
 
   await restartMonitor(model.document.path);
 
+  elements.previewOutput.addEventListener('click', (event) => {
+    const target = event.target as HTMLElement;
+    const documentLink = target.closest<HTMLAnchorElement>('a[data-document-link]');
+    if (documentLink) {
+      event.preventDefault();
+      const path = documentLink.dataset.documentLink;
+      if (path) {
+        void handleOpenPathRequest(path, model, elements, setEditing, editing);
+      }
+      return;
+    }
+
+    const externalLink = target.closest<HTMLAnchorElement>('a[data-external-link]');
+    if (externalLink) {
+      event.preventDefault();
+      const url = externalLink.dataset.externalLink;
+      if (url) {
+        void openExternalLink(url);
+      }
+      return;
+    }
+
+    if (target.closest('a[href]')) {
+      return;
+    }
+
+    if (!editing && !model.external.has_pending_change) {
+      toggleEditing();
+    }
+  });
+
   root.addEventListener(
     'click',
     async (event) => {
-      const actionButton = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-action]');
+      const target = event.target as HTMLElement;
+
+      if (target.closest('#tree-toggle')) {
+        model.tree.collapsed = !model.tree.collapsed;
+        render(model, elements, editing);
+        return;
+      }
+
+      const treeNode = target.closest<HTMLElement>('[data-tree-action]');
+      if (treeNode) {
+        const treeAction = treeNode.dataset.treeAction;
+        const treePath = treeNode.dataset.treePath;
+
+        if (treeAction === 'toggle-node' && treePath) {
+          await toggleTreeNode(model, elements, treePath, editing);
+          return;
+        }
+
+        if (treeAction === 'open-file' && treePath) {
+          await handleOpenPathRequest(treePath, model, elements, setEditing, editing);
+          return;
+        }
+      }
+
+      const actionButton = target.closest<HTMLButtonElement>('[data-action]');
       if (actionButton) {
         if (actionButton.dataset.action === 'reload' && model.external.has_pending_change) {
           await handleReloadFromDiskRequest(model, elements, editing, setEditing);
@@ -377,12 +861,6 @@ export async function renderApp(root: HTMLElement): Promise<void> {
         return;
       }
 
-      if (!editing && !model.external.has_pending_change) {
-        const previewTarget = (event.target as HTMLElement).closest('#preview-output');
-        if (previewTarget) {
-          toggleEditing();
-        }
-      }
     },
     { passive: true }
   );
@@ -403,6 +881,12 @@ export async function renderApp(root: HTMLElement): Promise<void> {
     if (event.key === 'Escape') {
       event.preventDefault();
       setEditing(false);
+    }
+  });
+
+  window.addEventListener('focus', () => {
+    if (model.tree.rootPath) {
+      void syncDirectoryTree(model, elements, editing, true);
     }
   });
 

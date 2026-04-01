@@ -6,6 +6,11 @@ export const uiCopy = {
   externalChangeLabel: '检测到外部修改',
   ignoreAction: '忽略',
   reloadAction: '重新载入',
+  directoryTreeLabel: '目录',
+  directoryTreeEmpty: '当前目录没有 Markdown 文件。',
+  directoryTreeLoading: '正在载入目录…',
+  collapseDirectoryTree: '收起目录',
+  expandDirectoryTree: '展开目录',
   closePromptTitle: '未保存修改',
   closePromptButtons: {
     save: '保存',

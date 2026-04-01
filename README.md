@@ -45,9 +45,25 @@ zoymd 不是大而全的笔记软件。
 
 - 打开 Markdown 文件
 - 保存 / 另存为
+- 极简目录树，只显示文件夹和 Markdown 文件
 - 单窗格预览式编辑
+- 预览支持标题、表格、图片、链接、代码块等常用 Markdown 语法
 - 外部文件变化提示 `Reload / Ignore`
 - 原生菜单、快捷键、关闭保护
+- 原生 `Export PDF...`，复用系统打印能力
+
+## 预览支持
+
+- 标题、段落、引用、列表、分割线
+- 粗体、斜体、行内代码、代码块、删除线、高亮
+- 表格、图片、外部链接、本地 Markdown 链接
+
+## 界面原则
+
+- 页面只保留文档本身和必要操作
+- 菜单保持克制，不做文件管理器
+- 目录树只服务 Markdown 导航，不显示无关噪音
+- PDF 导出走系统原生能力，不引入重型引擎
 
 ## 运行
 
@@ -67,7 +83,6 @@ npm run bundle:desktop
 - Linux：`npm run bundle:linux`
 - macOS：`npm run bundle:macos`
 - Windows：`npm run bundle:windows`
-
 
 ## 现在的取舍
 

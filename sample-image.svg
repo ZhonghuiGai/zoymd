@@ -1,0 +1,7 @@
+<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 320 120'>
+  <rect width='320' height='120' rx='12' fill='#f3e6d6'/>
+  <path d='M28 92L92 42L142 70L196 32L292 92' fill='none' stroke='#a85434' stroke-width='8' stroke-linecap='round' stroke-linejoin='round'/>
+  <circle cx='92' cy='42' r='7' fill='#8a4128'/>
+  <circle cx='196' cy='32' r='7' fill='#8a4128'/>
+  <text x='28' y='30' fill='#58473c' font-size='18' font-family='serif'>zoymd image preview</text>
+</svg>
