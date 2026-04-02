@@ -40,6 +40,8 @@ const HTML_ESCAPE_MAP: Record<string, string> = {
   "'": '&#39;'
 };
 
+const IMAGE_DATA_URL_CACHE = new Map<string, string>();
+
 
 interface DirectoryTreeNode {
   path: string;
@@ -168,7 +170,10 @@ async function hydratePreviewImages(elements: AppElements, previewToken: string)
     }
 
     try {
-      const dataUrl = await loadImageDataUrl(localPath);
+      const cachedDataUrl = IMAGE_DATA_URL_CACHE.get(localPath);
+      const dataUrl = cachedDataUrl ?? (await loadImageDataUrl(localPath));
+      IMAGE_DATA_URL_CACHE.set(localPath, dataUrl);
+
       if (elements.previewOutput.dataset.previewToken !== previewToken) {
         return;
       }
@@ -541,6 +546,48 @@ function nextAnimationFrame(): Promise<void> {
   });
 }
 
+function wait(milliseconds: number): Promise<void> {
+  return new Promise((resolve) => window.setTimeout(resolve, milliseconds));
+}
+
+function waitForImageToSettle(image: HTMLImageElement): Promise<void> {
+  if (image.complete && image.naturalWidth > 0) {
+    return Promise.resolve();
+  }
+
+  return new Promise((resolve) => {
+    const finish = (): void => {
+      image.removeEventListener('load', finish);
+      image.removeEventListener('error', finish);
+      window.clearTimeout(timeoutId);
+      resolve();
+    };
+
+    const timeoutId = window.setTimeout(finish, 2000);
+    image.addEventListener('load', finish, { once: true });
+    image.addEventListener('error', finish, { once: true });
+  });
+}
+
+async function waitForPreviewToSettle(elements: AppElements, previewToken: string): Promise<void> {
+  const startedAt = Date.now();
+
+  while (
+    elements.previewOutput.dataset.previewToken === previewToken &&
+    elements.previewOutput.querySelector('img[data-local-image]') &&
+    Date.now() - startedAt < 2000
+  ) {
+    await wait(40);
+  }
+
+  if (elements.previewOutput.dataset.previewToken !== previewToken) {
+    return;
+  }
+
+  const images = Array.from(elements.previewOutput.querySelectorAll<HTMLImageElement>('img'));
+  await Promise.all(images.map((image) => waitForImageToSettle(image)));
+}
+
 async function handleExportPdfRequest(
   model: AppModel,
   elements: AppElements,
@@ -555,6 +602,9 @@ async function handleExportPdfRequest(
     closeEditor(elements, setEditing, true);
   }
 
+  await nextAnimationFrame();
+  const previewToken = elements.previewOutput.dataset.previewToken ?? '';
+  await waitForPreviewToSettle(elements, previewToken);
   await nextAnimationFrame();
   window.print();
 }

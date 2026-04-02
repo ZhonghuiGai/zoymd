@@ -552,13 +552,28 @@ button {
     font-size: 1.26rem;
   }
 }
+@page {
+  size: auto;
+  margin: 14mm 16mm 16mm;
+}
+
 @media print {
   :root {
     color-scheme: light;
   }
 
+  html,
   body {
+    width: auto;
+    min-height: auto;
     background: #ffffff;
+  }
+
+  body {
+    margin: 0;
+    padding: 0;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
   }
 
   .shell {
@@ -576,17 +591,47 @@ button {
   .document-frame,
   .preview-surface {
     width: 100%;
+    min-width: 0;
     min-height: auto;
+    max-width: none;
     margin: 0;
     padding: 0;
     border: 0;
+    border-radius: 0;
     box-shadow: none;
     background: transparent;
+    backdrop-filter: none;
+  }
+
+  .workspace {
+    display: block;
+  }
+
+  .document-frame {
+    overflow: visible;
   }
 
   .preview-surface {
-    font-size: 12pt;
-    line-height: 1.5;
+    box-sizing: border-box;
+    padding: 6mm 7mm 7mm;
+    font-size: 11.5pt;
+    line-height: 1.42;
+  }
+
+  .preview-surface h1,
+  .preview-surface h2,
+  .preview-surface h3,
+  .preview-surface h4,
+  .preview-surface h5,
+  .preview-surface h6 {
+    break-after: avoid-page;
+    page-break-after: avoid;
+  }
+
+  .preview-surface p,
+  .preview-surface li {
+    orphans: 3;
+    widows: 3;
   }
 
   .preview-surface img,
@@ -594,6 +639,17 @@ button {
   .preview-surface pre,
   .preview-surface blockquote {
     break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .preview-surface img {
+    margin: 10pt auto;
+  }
+
+  .preview-surface table,
+  .preview-surface pre,
+  .preview-surface blockquote {
+    margin-bottom: 10pt;
   }
 }
 

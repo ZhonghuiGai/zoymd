@@ -82,11 +82,11 @@ function renderLink(label: string, rawHref: string, documentPath: string | null)
 function renderImage(alt: string, rawSrc: string, documentPath: string | null): string {
   const imageSource = resolveImageSource(documentPath, rawSrc);
   if (imageSource.source) {
-    return `<img src="${escapeHtml(imageSource.source)}" alt="${escapeHtml(alt)}" loading="lazy" />`;
+    return `<img src="${escapeHtml(imageSource.source)}" alt="${escapeHtml(alt)}" decoding="sync" />`;
   }
 
   if (imageSource.localPath) {
-    return `<img data-local-image="${escapeHtml(imageSource.localPath)}" alt="${escapeHtml(alt)}" loading="lazy" />`;
+    return `<img data-local-image="${escapeHtml(imageSource.localPath)}" alt="${escapeHtml(alt)}" decoding="sync" />`;
   }
 
   return escapeHtml(alt);
